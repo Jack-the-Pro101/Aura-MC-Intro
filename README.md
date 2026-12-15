@@ -38,7 +38,7 @@ Everything works out of the box, and everything can be tuned in-game.
 
 ## Requirements
 
-Aura-Intro runs on **Fabric** and **NeoForge**, Minecraft **1.21 through 26.3**. Download the file for your
+Aura-Intro runs on **Fabric** and **NeoForge**, Minecraft **1.21 through 26.4**. Download the file for your
 Minecraft version and loader; each covers a range:
 
 | File for | Works on                                                                                   |
@@ -50,7 +50,7 @@ Minecraft version and loader; each covers a range:
 | 1.21.8   | 1.21.6, 1.21.7, 1.21.8                                                                     |
 | 1.21.10  | 1.21.9, 1.21.10                                                                            |
 | 1.21.11  | 1.21.11                                                                                    |
-| 26.x     | 26.1, 26.2, 26.3 (one file each)                                                           |
+| 26.x     | 26.1, 26.2, 26.3, 26.4 (one file each)                                                     |
 
 | Loader   | Required                                                                                   | Optional                                       |
 | -------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------- |

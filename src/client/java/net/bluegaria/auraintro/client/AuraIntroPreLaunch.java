@@ -13,7 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Loads the bundled FFmpeg libraries before the game's own main, i.e. before the window exists.
+ * Starts loading the bundled FFmpeg libraries before the game's own main, i.e. before the window exists
+ * (on a background thread - see {@link FfmpegNativeLibrary#warmUp()}).
  *
  * <p>The loading screen background video is supposed to be on screen with its first frame the moment
  * the window appears, but extracting and loading the libraries takes a moment. Doing that from the

@@ -120,13 +120,21 @@ public final class FfmpegVideoPlayer implements VideoPlayer {
     private static final long STALE_AUDIO_MS = 40L;
 
     /**
+     * How long the picture may go undrawn before a consumer-following clock stops (see updateStarvation).
+     * A heavy modpack's loading screen hitches for a few hundred milliseconds all the time; pausing on
+     * each of them cut the sound in and out, while a hitch this short only drops a few frames.
+     */
+    private static final long STARVED_AFTER_NANOS = 500_000_000L;
+
+    /**
      * Threads for the RGBA conversion. Scaling a 4K picture down to the window costs several ms on one
      * core and well under one on eight; past that the slices get too thin to gain anything.
      */
-    /** How long the picture may go undrawn before a consumer-following clock stops (see updateStarvation). */
-    private static final long STARVED_AFTER_NANOS = 300_000_000L;
-
     private static final int SCALER_THREADS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() / 2));
+
+    /** The output bound used until the render thread has reported the on-screen size (see presentFrame). */
+    private static final int PROVISIONAL_OUTPUT_WIDTH = 1920;
+    private static final int PROVISIONAL_OUTPUT_HEIGHT = 1080;
 
     /**
      * The free callback of the buffer references that wrap the sink's staging buffers for the scaler:
@@ -1043,7 +1051,17 @@ public final class FfmpegVideoPlayer implements VideoPlayer {
         int outHeight = height;
         int windowWidth = this.sink.outputWidth();
         int windowHeight = this.sink.outputHeight();
-        if (windowWidth > 0 && windowHeight > 0 && (width > windowWidth || height > windowHeight)) {
+        if (windowWidth <= 0 || windowHeight <= 0) {
+            // Nothing has drawn the picture yet - the preload's first frame, decoded before the
+            // window exists. Converting that one at a 4K source's full size cost three 33 MB staging
+            // buffers, a ~25 ms conversion and a 33 MB texture upload on the render thread's very
+            // first loading frame, for a frame that is replaced at window size as soon as playback
+            // resumes. A provisional 1080p bound keeps it cheap; the window's real size takes over
+            // with the next frame.
+            windowWidth = PROVISIONAL_OUTPUT_WIDTH;
+            windowHeight = PROVISIONAL_OUTPUT_HEIGHT;
+        }
+        if (width > windowWidth || height > windowHeight) {
             double scale = Math.min(windowWidth / (double) width, windowHeight / (double) height);
             outWidth = Math.max(2, (int) Math.floor(width * scale / 2.0) * 2);
             outHeight = Math.max(2, (int) Math.floor(height * scale / 2.0) * 2);

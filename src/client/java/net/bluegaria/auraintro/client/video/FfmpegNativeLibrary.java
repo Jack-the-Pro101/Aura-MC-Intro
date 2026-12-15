@@ -56,11 +56,19 @@ public final class FfmpegNativeLibrary {
     }
 
     /**
-     * Loads the bundled FFmpeg libraries as early as possible - called before the game window
+     * Starts loading the bundled FFmpeg libraries as early as possible - called before the game window
      * exists, so the first frame of the loading video can be ready when it appears.
+     *
+     * <p>On a thread of its own: the callers are Fabric's pre-launch (the game's main thread, before
+     * Minecraft's own start-up) and NeoForge's mod construction, and extracting plus loading five
+     * native libraries there held the whole game start back by that long. Nothing waits for it but the
+     * video's own background threads - {@link #prepare()} is synchronised, so the first player to open
+     * simply waits for the warm-up to finish instead of loading the libraries a second time.</p>
      */
     public static void warmUp() {
-        prepare();
+        Thread thread = new Thread(FfmpegNativeLibrary::prepare, "Aura-Intro-FFmpeg-Warmup");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     /**

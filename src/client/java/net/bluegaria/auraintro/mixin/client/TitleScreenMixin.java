@@ -65,6 +65,18 @@ public abstract class TitleScreenMixin implements ScaledTitleScreen {
      * {@link ScreenMixin} has already applied the scale, and this draws as it is.
      */
     @WrapMethod(method = "extractRenderState")
+    //? if >=26.4 {
+    /*private void auraintro$scaledWhenDrawnDirectly(GuiGraphicsExtractor graphics, Operation<Void> original) {
+        Screen screen = (Screen) (Object) this;
+        if (AuraIntroVideoManager.titleScreenScaleFactor(screen) <= 0.0F) {
+            original.call(graphics);
+            return;
+        }
+        // The mouse position travels in the graphics object on 26.4 (see ScreenMixin).
+        AuraIntroVideoManager.get().drawScaledTitleScreen(graphics, screen, graphics.mouseX(), graphics.mouseY(),
+                (x, y) -> original.call(graphics));
+    }
+    *///?} else {
     private void auraintro$scaledWhenDrawnDirectly(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                                      float partialTick, Operation<Void> original) {
         Screen screen = (Screen) (Object) this;
@@ -75,10 +87,10 @@ public abstract class TitleScreenMixin implements ScaledTitleScreen {
         AuraIntroVideoManager.get().drawScaledTitleScreen(graphics, screen, mouseX, mouseY,
                 (x, y) -> original.call(graphics, x, y, partialTick));
     }
+    //?}
 
     @Inject(method = "extractRenderState", at = @At("HEAD"))
-    private void auraintro$applyButtonFade(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                             float partialTick, CallbackInfo ci) {
+    private void auraintro$applyButtonFade(CallbackInfo ci) {
         float alpha = AuraIntroVideoManager.get().buttonAlphaOverride();
         if (alpha < 0.0F && !AuraIntroVideoManager.get().consumeButtonAlphaRestore()) {
             return;
@@ -112,10 +124,17 @@ public abstract class TitleScreenMixin implements ScaledTitleScreen {
     @Inject(
             method = "extractRenderState",
             at = @At(value = "INVOKE",
+                    //? if >=26.4 {
+                    /*target = "Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
+                    *///?} else {
                     target = "Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+                    //?}
                     shift = At.Shift.BEFORE))
-    private void auraintro$drawVideoBehindWidgets(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                                    float partialTick, CallbackInfo ci) {
+    private void auraintro$drawVideoBehindWidgets(GuiGraphicsExtractor graphics,
+                                                    //? if <26.4 {
+                                                    int mouseX, int mouseY, float partialTick,
+                                                    //?}
+                                                    CallbackInfo ci) {
         AuraIntroVideoManager.get().drawTitleScreenVideo(graphics);
     }
 
@@ -125,11 +144,13 @@ public abstract class TitleScreenMixin implements ScaledTitleScreen {
      * screen fade as its alpha. Scaling that alpha is what makes it start transparent and fade in on
      * the configured timetable like the buttons - by the time the video hands the screen over,
      * vanilla's fade is already finished, so it was always fully visible. (NeoForge draws its branding
-     * lines in the same colour.)
+     * lines in the same colour. Its patch kept building that colour with {@code ARGB.color} after vanilla
+     * moved to {@code ARGB.white} in 1.21.11, up to 26.2; NeoForge 26.3.0.119 and 26.4 use
+     * {@code ARGB.white} like vanilla.)
      */
     @ModifyExpressionValue(
             method = "extractRenderState",
-            //? if <1.21.11 || neoforge {
+            //? if <1.21.11 || (neoforge && <26.3) {
             /*at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ARGB;color(FI)I"))
             *///?} else {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ARGB;white(F)I"))

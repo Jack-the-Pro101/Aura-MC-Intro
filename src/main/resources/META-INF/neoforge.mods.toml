@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 modId = "auraintro"
 version = "${version}"
 displayName = "Aura-Intro"
-logoFile = "assets/aura-intro/icon.png"
+${neoforge_icon_key} = "assets/aura-intro/icon.png"
 authors = "bluegaria"
 description = '''Replaces the vanilla loading/title screen presentation with a configurable video intro. One baked clip can cover the whole start-up: it plays behind the loading bar, freezes on a chosen frame while the game finishes loading, then continues as the intro while the progress bar, the buttons and the title screen texts fade in on their own timestamps.'''
 

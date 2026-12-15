@@ -49,11 +49,18 @@ stonecutter {
         replace 'import net.minecraft.util.Util;', 'import net.minecraft.Util;'
     }
     replacements.string(sc.current.parsed.matches('>=26.3')) {
-        // 26.3 moved the render pipeline and texture types into the renderpearl API
-        replace 'com.mojang.blaze3d.pipeline', 'com.mojang.renderpearl.api.pipeline'
-        replace 'com/mojang/blaze3d/pipeline', 'com/mojang/renderpearl/api/pipeline'
+        // 26.3 moved the texture types into the renderpearl API (and they stayed there)
         replace 'com.mojang.blaze3d.textures', 'com.mojang.renderpearl.api.textures'
         replace 'com/mojang/blaze3d/textures', 'com/mojang/renderpearl/api/textures'
+    }
+    replacements.string(sc.current.parsed.matches('>=26.3') && !sc.current.parsed.matches('>=26.4')) {
+        // 26.3 moved RenderPipeline into the renderpearl API as well; 26.4 moved it back to
+        // com.mojang.blaze3d.pipeline (renderpearl.api.pipeline only keeps the low-level state types).
+        replace 'com.mojang.blaze3d.pipeline', 'com.mojang.renderpearl.api.pipeline'
+        replace 'com/mojang/blaze3d/pipeline', 'com/mojang/renderpearl/api/pipeline'
+        // (26.4's GUI draws take a GuiPipeline instead, which the sources branch on: a swap that rewrote
+        // the same imports and descriptors would shadow these two - an inactive swap preserves its own
+        // text, and the longer match wins.)
     }
 }
 
@@ -285,7 +292,10 @@ def expandProps = [
         "cloth_config_min"           : project.cloth_config_min.toString(),
         "modmenu_min"                : project.modmenu_min.toString(),
         "mixin_compat"               : project.mixin_compat.toString(),
-        "versioned_mixins"           : versionedMixins.collect { "\"${it}\"" }.join(', ')
+        "versioned_mixins"           : versionedMixins.collect { "\"${it}\"" }.join(', '),
+        // The mods.toml key for the mod's (square) icon: FML 13 (NeoForge 26.4) deprecated logoFile - with a
+        // warning screen at every start - for iconFile, which older FML versions do not know.
+        "neoforge_icon_key"          : (project.findProperty('neoforge_icon_key') ?: 'logoFile').toString()
 ]
 
 tasks.withType(ProcessResources).configureEach {

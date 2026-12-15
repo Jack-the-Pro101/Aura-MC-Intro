@@ -6,7 +6,7 @@ lives in `README.md` - keep that one short and readable, and put technical detai
 
 ## What the mod does
 
-A client-side mod for **Fabric and NeoForge**, Minecraft **1.21 - 26.3**, that replaces the
+A client-side mod for **Fabric and NeoForge**, Minecraft **1.21 - 26.4**, that replaces the
 vanilla loading/title screen presentation with a configurable **video intro** - typically one baked
 clip that covers the whole start-up:
 
@@ -48,7 +48,8 @@ range it runs on:
 | 1.21.11  | 1.21.11          | 21.11            | `Identifier`, textures carry a `GpuSampler`                 |
 | 26.1     | 26.1.x           | 26.1 (26.1.2)    | Unobfuscated, `GuiGraphicsExtractor`                        |
 | 26.2     | 26.2             | 26.2             |                                                             |
-| 26.3     | 26.3             | 26.3 (beta)      | renderpearl API packages                                    |
+| 26.3     | 26.3             | 26.3             | renderpearl API packages                                    |
+| 26.4     | 26.4.x           | 26.4 (beta)      | `GuiPipeline`, mouse in `GuiGraphicsExtractor`, no `DynamicTexture` |
 
 The grouped ranges (1.21.2/1.21.3, 1.21.6-1.21.8, 1.21.9/1.21.10) are hotfix-compatible releases; only the
 node's own Minecraft version is exercised by dev runs.
@@ -59,7 +60,7 @@ node's own Minecraft version is exercised by dev runs.
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `src/client/java/.../client/AuraIntroCommon.java`    | Loader-independent start-up (config, `ALSOFT_DRIVERS`, preload), tick and shutdown hooks       |
 | `src/client/java/.../client/AuraIntroClient.java`    | Fabric client entrypoint (`//? if fabric`)                                                     |
-| `src/client/java/.../client/AuraIntroPreLaunch.java` | Fabric pre-launch entrypoint: loads FFmpeg before the window exists                            |
+| `src/client/java/.../client/AuraIntroPreLaunch.java` | Fabric pre-launch entrypoint: starts loading FFmpeg (background thread) before the window exists |
 | `src/client/java/.../client/AuraIntroModMenu.java`   | Fabric Mod Menu integration                                                                    |
 | `src/client/java/.../client/AuraIntroNeoForge.java`  | NeoForge entrypoint (`//? if neoforge`): FFmpeg warm-up, events, config screen extension point |
 | `src/client/java/.../client/config/`                 | `AuraIntroConfig` (the config model, Cloth Config annotations) and its holder                  |
@@ -90,11 +91,23 @@ node's own Minecraft version is exercised by dev runs.
   other nodes sits in `src/` commented out, with nested block comments escaped as `/^ ... ^/` - so never put
   `/^` inside a string in such a block (that is why the NeoForge lambda selector has no `^` anchor).
 - **Prefer one branch per GUI generation** over clever sharing: the mixin targets (`blit`, `blitSprite`,
-  `innerBlit`, `drawString`, splash) changed signature at 1.21.2, 1.21.6 and 26.1, and each generation gets its
-  own handler. Mixin target strings are not checked by the compiler - only a game run validates them, and a
-  missing target crashes at class load (`defaultRequire: 1`).
+  `innerBlit`, `drawString`, splash) changed signature at 1.21.2, 1.21.6, 26.1 and 26.4, and each generation gets
+  its own handler. Mixin target strings are not checked by the compiler - only a game run validates them, and a
+  missing target crashes at class load (`defaultRequire: 1`). `javap -c -p` on the node's Minecraft jar (loom's
+  cache for Fabric, `versions/<node>/build/moddev/artifacts/minecraft-patched-*.jar` for NeoForge) shows whether
+  a target method still makes the call a handler hooks.
+- **26.4** changed the GUI in three ways the sources branch on: render methods (`extractRenderState`,
+  `extractRenderStateWithTooltipAndSubtitles`, `extractPanorama`) no longer take the mouse position and partial
+  tick - `GuiGraphicsExtractor.mouseX()/mouseY()` carry them, so the scaled title screen transforms those
+  (`GuiScaledSizeMixin`) instead of passing a transformed position on; GUI draws take a `GuiPipeline` instead of
+  a `RenderPipeline` (`RenderPipelines.GUI_TEXTURED` is `GuiPipeline.TEXTURED`); and `DynamicTexture` is gone with
+  the rest of the `AbstractTexture` family, which `VideoTexture` stands in for. These are source branches, not
+  name swaps: a swap rewriting the same imports and descriptors as the 26.3-only `pipeline` package swap shadows
+  it (an inactive swap preserves its own text, and the longer match wins).
 - **NeoForge patches some vanilla code** the mixins hook: `TitleScreen` draws its branding lines (the version line
-  among them) through `BrandingControl` lambdas; before 1.21.6 those lambdas are hooked by regex selector.
+  among them) through `BrandingControl` lambdas; before 1.21.6 those lambdas are hooked by regex selector. Their
+  colour comes from `ARGB.color(FI)I` on NeoForge up to 26.2 but `ARGB.white(F)I` (like vanilla) from 26.3.0.119
+  on - a NeoForge update can move such a target, so re-check it after bumping `neoforge_version`.
   Regex selectors only work on NeoForge - on Fabric 1.21.x the names are remapped and regexes are not.
 - **Comments explain why**, usually with the concrete failure that motivated the code. Match the existing
   density and tone; the codebase is heavily commented on purpose.
@@ -110,7 +123,7 @@ node's own Minecraft version is exercised by dev runs.
 
 ```bash
 ./gradlew :1.21.1-neoforge:build            # one node
-./gradlew build                             # every node (20 jars)
+./gradlew build                             # every node (22 jars)
 ./gradlew compileClientJava                 # quick compile check of every node
 ```
 
@@ -295,13 +308,21 @@ used after a few seconds so the loading screen still clears.
   `NativeImage` copy, and draws it with the GUI's own `innerBlit` (`GuiGraphicsInvoker` /
   `GuiGraphicsExtractorInvoker`, one signature per GUI generation). The video is filtered **linearly** instead of
   the nearest-neighbour sampling Minecraft gives dynamic textures (point sampling made the picture blocky):
-  `setFilter` up to 1.21.10, the texture's own `GpuSampler` on 1.21.11, a per-draw sampler on 26.x.
+  `setFilter` up to 1.21.10, the texture's own `GpuSampler` on 1.21.11, a per-draw sampler on 26.x. The texture
+  is a `VideoTexture`: vanilla's `DynamicTexture` up to 26.3, its own pairing of a `TextureResources` and the
+  `NativeImage` the fallback upload copies through on 26.4 (which only registers texture providers, so the video
+  texture is not registered there - from 26.1 on it is drawn from its view anyway).
 - **Immediate-mode quirks (before 1.21.6)**: 1.21.1 draws the video right away, so the loading overlay's
   additive blend mode is reset for it and restored for the logo; 1.21.2-1.21.5 batch GUI draws, so the menu
   background loop is flushed before vanilla's blur post-processes the framebuffer.
 - **Thread priority**: the decode thread runs at normal priority. Demoting it below normal once starved the
   whole picture pipeline on Windows, one of the platforms that actually enforces Java thread priorities.
-- **Preload**: the first frame is decoded during early start-up (Fabric's `AuraIntroPreLaunch`, NeoForge's mod
+- **Preload**: FFmpeg is loaded on a background thread started from Fabric's pre-launch / NeoForge's mod
+  constructor (it used to block the game's main thread there); the bundled clip is resolved and unpacked on the
+  preload's own thread. Until the render thread has reported the on-screen size, frames are converted within a
+  provisional 1920x1080 bound, so the parked first frame of a 4K clip is not converted, staged and uploaded at
+  full size on the first loading frame.
+  The first frame is decoded during early start-up (Fabric's `AuraIntroPreLaunch`, NeoForge's mod
   constructor - NeoForge has no pre-launch hook, but it runs during NeoForge's own early loading screen, still
   well before the vanilla one) and the decoder parks
   itself on it, so the video is on screen the moment the loading screen appears and playback continues from
@@ -355,8 +376,13 @@ context. The download is known to be expensive on Intel iGPUs at 4K (`av_hwframe
   retried instead of disabling the video for the session.
 - The loading scene's clock waits for the screen (`setFollowConsumer`): mods that do start-up work on the render
   thread (shader packs compiling, map mods, ...) can keep it from drawing for seconds, and the clip used to
-  reach `holdAtMs` unseen. When nothing has drawn the picture for 300 ms, picture and sound pause on the decode
-  thread, and they resume once it has been drawn steadily for 250 ms. With `waitUntilHoldMsReached` the loading
+  reach `holdAtMs` unseen. When nothing has drawn the picture for 500 ms, picture and sound pause on the decode
+  thread, and they resume once it has been drawn for 500 ms with no gap over 250 ms. Those are deliberately
+  loose: a heavy modpack's loading screen draws at well under 10 fps while it reloads (gaps of ~120 ms), and a
+  stricter "steady" (gaps under 100 ms, as it once was) kept the video paused for the rest of the loading
+  screen after a single stall such as Iris compiling a shader pack on the render thread under Vulkan. A second
+  draw within 2 ms (the title screen underneath the held overlay draws the loading layer too) is not counted
+  as a frame. With `waitUntilHoldMsReached` the loading
   screen then stays up until the clip has actually played to the hold frame. That wait does not hold back vanilla's
   fade-out start, which is also what installs the title screen (until then 26.x and 1.21.x show a "Loading
   Minecraft" message screen, which the intro must not mistake for the player leaving the title screen).
@@ -364,7 +390,7 @@ context. The download is known to be expensive on Intel iGPUs at 4K (`av_hwframe
   the wall clock, so its timeline never stretches.
 - Player start-up and teardown are serialised, so the loading-to-intro hand-over cannot interleave inside the
   FFmpeg contexts.
-- With `debugLogging`, a watchdog notices a frozen client (no tick for 10 s) and writes a **thread dump** into
+- With `debugLogging`, a watchdog notices a frozen client (no tick for 2.5 s, checked every 5 s) and writes a **thread dump** into
   the log once.
 
 ### Draw order

@@ -36,6 +36,19 @@ public abstract class ScreenMixin {
             *///?} else {
             /*method = "renderWithTooltip")
             *///?}
+    //? if >=26.4 {
+    /*private void auraintro$scaledTitleScreen(GuiGraphicsExtractor graphics, Operation<Void> original) {
+        Screen screen = (Screen) (Object) this;
+        if (AuraIntroVideoManager.titleScreenScaleFactor(screen) <= 0.0F) {
+            original.call(graphics);
+            return;
+        }
+        // 26.4 draws with the mouse position the graphics object carries, which the scaled pass
+        // transforms itself (GuiScaledSizeMixin) - the position handed back here is not needed.
+        AuraIntroVideoManager.get().drawScaledTitleScreen(graphics, screen, graphics.mouseX(), graphics.mouseY(),
+                (x, y) -> original.call(graphics));
+    }
+    *///?} else {
     private void auraintro$scaledTitleScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                                float partialTick, Operation<Void> original) {
         Screen screen = (Screen) (Object) this;
@@ -46,13 +59,18 @@ public abstract class ScreenMixin {
         AuraIntroVideoManager.get().drawScaledTitleScreen(graphics, screen, mouseX, mouseY,
                 (x, y) -> original.call(graphics, x, y, partialTick));
     }
+    //?}
 
     //? if >=26.1 {
     @Inject(method = "extractPanorama", at = @At("TAIL"))
     //?} else {
     /*@Inject(method = "renderPanorama", at = @At("TAIL"))
     *///?}
-    private void auraintro$loopBehindMenus(GuiGraphicsExtractor graphics, float partialTick, CallbackInfo ci) {
+    private void auraintro$loopBehindMenus(GuiGraphicsExtractor graphics,
+                                             //? if <26.4 {
+                                             float partialTick,
+                                             //?}
+                                             CallbackInfo ci) {
         // The title screen draws its own video (TitleScreenMixin); this is for the other menus.
         if (!((Object) this instanceof TitleScreen) && AuraIntroVideoManager.get().drawMenuBackgroundVideo(graphics)) {
             //? if >=1.21.6 {

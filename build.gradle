@@ -1,7 +1,7 @@
 // Fabric nodes for 26.x (Minecraft's jars are no longer obfuscated since 26.1, so loom runs in
 // its non-obfuscated mode here - no remapping, plain dependency configurations).
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
 
 apply from: rootProject.file('gradle/common.gradle')

@@ -2,7 +2,9 @@ package net.bluegaria.auraintro.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-//? if >=1.21.6 {
+//? if >=26.4 {
+/*import net.minecraft.client.gui.GuiPipeline;
+*///?} else if >=1.21.6 {
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 //?} else if >=1.21.2 {
 /*import net.minecraft.client.renderer.RenderType;
@@ -29,7 +31,31 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(RealmsNotificationsScreen.class)
 public abstract class RealmsNotificationsScreenMixin {
 
-    //? if >=1.21.6 {
+    // 26.4 blits with a GuiPipeline (a sort-keyed wrapper of the RenderPipeline) instead.
+    //? if >=26.4 {
+    /*@WrapOperation(
+            method = "extractIcons",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+    private void auraintro$fadeBadgeSprites(GuiGraphicsExtractor graphics, GuiPipeline pipeline,
+                                              Identifier sprite, int x, int y, int width, int height,
+                                              Operation<Void> original) {
+        float alpha;
+        int offsetY;
+        try {
+            alpha = AuraIntroVideoManager.get().titleBadgeAlpha(true);
+            offsetY = AuraIntroVideoManager.get().buttonsYOffset();
+        } catch (Throwable t) {
+            // The badge is decoration: if the mod's state cannot be read, draw it the vanilla way.
+            original.call(graphics, pipeline, sprite, x, y, width, height);
+            return;
+        }
+        if (alpha <= 0.004F) {
+            return;
+        }
+        graphics.blitSprite(pipeline, sprite, x, y + offsetY, width, height, alpha);
+    }
+    *///?} else if >=1.21.6 {
     @WrapOperation(
             method = "extractIcons",
             at = @At(value = "INVOKE",

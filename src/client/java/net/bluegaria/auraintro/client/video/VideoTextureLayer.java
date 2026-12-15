@@ -13,12 +13,13 @@ import net.bluegaria.auraintro.mixin.client.GuiGraphicsExtractorInvoker;
 *///?}
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-//? if >=1.21.6 {
+//? if >=26.4 {
+/*import net.minecraft.client.gui.GuiPipeline;
+*///?} else if >=1.21.6 {
 import net.minecraft.client.renderer.RenderPipelines;
 //?} else if >=1.21.2 {
 /*import net.minecraft.client.renderer.RenderType;
 *///?}
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -39,9 +40,9 @@ public final class VideoTextureLayer {
     private final Identifier identifier;
     private final String label;
 
-    private DynamicTexture texture;
+    private VideoTexture texture;
     /** A texture for a new frame size, kept out of sight until it has received a frame. */
-    private DynamicTexture pendingTexture;
+    private VideoTexture pendingTexture;
 
     public VideoTextureLayer(String namespace, String path, String label) {
         this.identifier = Identifier.fromNamespaceAndPath(namespace, path);
@@ -74,7 +75,7 @@ public final class VideoTextureLayer {
         if (bufferWidth <= 0 || bufferHeight <= 0) {
             return false;
         }
-        DynamicTexture target = targetFor(bufferWidth, bufferHeight);
+        VideoTexture target = targetFor(bufferWidth, bufferHeight);
         boolean uploaded = latest ? sink.uploadLatest(target) : sink.uploadIfDirty(target, maxFps);
         if (!uploaded) {
             return false;
@@ -93,7 +94,7 @@ public final class VideoTextureLayer {
      * texture is empty, and drawing it - it is blended - let the title screen's panorama and buttons flash
      * through until the next frame arrived.</p>
      */
-    private DynamicTexture targetFor(int width, int height) {
+    private VideoTexture targetFor(int width, int height) {
         if (matches(this.texture, width, height)) {
             return this.texture;
         }
@@ -101,47 +102,25 @@ public final class VideoTextureLayer {
             if (this.pendingTexture != null) {
                 this.pendingTexture.close();
             }
-            this.pendingTexture = createTexture(width, height);
+            this.pendingTexture = new VideoTexture(this.label, width, height);
         }
         return this.pendingTexture;
     }
 
-    /**
-     * A texture of the given size, filtered linearly where the texture carries its filter (before 26.1; from
-     * 26.1 on the sampler is chosen per draw, see {@code videoSampler}). Minecraft creates dynamic textures
-     * point-sampled, which makes a video scaled to the screen look blocky.
-     */
-    private DynamicTexture createTexture(int width, int height) {
-        //? if >=26.1 {
-        return new DynamicTexture(() -> this.label, width, height, true);
-        //?} else if 1.21.11 {
-        /*// 1.21.11 keeps the sampler on the texture, and innerBlit draws with it.
-        return new DynamicTexture(() -> this.label, width, height, true) {
-            {
-                this.sampler = RenderSystem.getSamplerCache().getClampToEdge(com.mojang.blaze3d.textures.FilterMode.LINEAR);
-            }
-        };
-        *///?} else if >=1.21.5 {
-        /*DynamicTexture texture = new DynamicTexture(() -> this.label, width, height, true);
-        texture.setFilter(true, false);
-        return texture;
-        *///?} else {
-        /*DynamicTexture texture = new DynamicTexture(width, height, true);
-        texture.setFilter(true, false);
-        return texture;
-        *///?}
-    }
-
-    private static boolean matches(DynamicTexture texture, int width, int height) {
+    private static boolean matches(VideoTexture texture, int width, int height) {
         return texture != null
                 && texture.getPixels().getWidth() == width
                 && texture.getPixels().getHeight() == height;
     }
 
     /** Makes a now-filled texture the one that is drawn, and drops the texture it replaces. */
-    private void promote(DynamicTexture target, int width, int height) {
-        DynamicTexture previous = this.texture;
+    private void promote(VideoTexture target, int width, int height) {
+        VideoTexture previous = this.texture;
+        //? if <26.4 {
         Minecraft.getInstance().getTextureManager().register(this.identifier, target);
+        //?}
+        // (26.4's texture manager only takes providers, not ready-made textures. Nothing needs the name
+        // there: from 26.1 on the video is drawn from its texture view directly.)
         this.pendingTexture = null;
         this.texture = target;
         if (previous != null) {
@@ -153,7 +132,7 @@ public final class VideoTextureLayer {
     /** Draws the whole texture across the screen using the requested fit mode and opacity. */
     public boolean draw(GuiGraphicsExtractor graphics, VideoPlayer player,
                         AuraIntroConfig.VideoFit fit, float alpha) {
-        DynamicTexture target = this.texture;
+        VideoTexture target = this.texture;
         if (target == null || alpha <= 0.004F) {
             return false;
         }
@@ -186,7 +165,11 @@ public final class VideoTextureLayer {
         // (x0, x1, y0, y1) - see GuiGraphicsInvoker for details.
         //? if >=26.1 {
         ((GuiGraphicsExtractorInvoker) graphics).auraintro$innerBlit(
+                //? if >=26.4 {
+                /*GuiPipeline.TEXTURED,
+                *///?} else {
                 RenderPipelines.GUI_TEXTURED,
+                //?}
                 target.getTextureView(),
                 videoSampler(),
                 Math.round(rect[0]), Math.round(rect[1]), Math.round(rect[2]), Math.round(rect[3]),
@@ -236,10 +219,12 @@ public final class VideoTextureLayer {
     //?}
 
     public void release(TextureManager textureManager) {
-        DynamicTexture current = this.texture;
+        VideoTexture current = this.texture;
         this.texture = null;
         if (current != null) {
+            //? if <26.4 {
             textureManager.release(this.identifier);
+            //?}
             current.close();
         }
         if (this.pendingTexture != null) {

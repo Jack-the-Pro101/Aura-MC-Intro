@@ -2,7 +2,7 @@
 // remapping mode (`fabric-loom-remap`): dependencies are declared on the mod* configurations
 // and the built jar is remapped to intermediary names, exactly like classic Fabric tooling.
 plugins {
-    id 'net.fabricmc.fabric-loom-remap' version '1.17-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7'
 }
 
 apply from: rootProject.file('gradle/common.gradle')

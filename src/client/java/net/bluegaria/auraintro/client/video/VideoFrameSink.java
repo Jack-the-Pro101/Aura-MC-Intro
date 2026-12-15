@@ -1,7 +1,6 @@
 package net.bluegaria.auraintro.client.video;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,10 +81,26 @@ public final class VideoFrameSink {
     /** Since when the consumer has been drawing without a gap longer than {@link #STEADY_GAP_NANOS}. */
     private volatile long drawStreakSinceNanos;
 
-    /** A gap between two draws longer than this breaks a steady streak (see {@link #consumerSteady}). */
-    private static final long STEADY_GAP_NANOS = 100_000_000L;
-    /** How long the consumer has to draw steadily before it counts as back (see {@link #consumerSteady}). */
-    private static final long STEADY_FOR_NANOS = 250_000_000L;
+    /**
+     * A gap between two draws longer than this breaks a steady streak (see {@link #consumerSteady}).
+     *
+     * <p>Generous on purpose: a heavy modpack's loading screen renders at well under 10 fps while its
+     * reload runs (measured: 13 draws in 1.5 s, gaps around 120 ms), and with the 100 ms this used to be
+     * such a screen never counted as steady again - one stall (Iris compiling a shader pack on the
+     * render thread for 8-15 s) kept the loading video paused for the rest of the loading screen. Still
+     * below the producer's starvation threshold, so a screen that is back counts as back.</p>
+     */
+    private static final long STEADY_GAP_NANOS = 250_000_000L;
+    /**
+     * How long the consumer has to draw steadily before it counts as back (see {@link #consumerSteady}):
+     * long enough that one frame squeezed in between two blocking start-up tasks is not that yet.
+     */
+    private static final long STEADY_FOR_NANOS = 500_000_000L;
+    /**
+     * Two draws closer together than this belong to the same frame: while the title screen sits
+     * underneath the held loading overlay, both draw the loading scene's layer every frame.
+     */
+    private static final long SAME_FRAME_NANOS = 2_000_000L;
     /** The upload cap the consumer last asked for (uploadIfDirty), 0 = none. */
     private volatile int uploadMaxFps;
 
@@ -114,6 +129,11 @@ public final class VideoFrameSink {
     public void noteDrawnFrame() {
         long now = System.nanoTime();
         long last = this.lastDrawNanos;
+        if (last != 0L && now - last < SAME_FRAME_NANOS) {
+            // The second draw of the same frame (see SAME_FRAME_NANOS): counting it would halve the
+            // measured cadence, and with it the pickup interval the producer hands frames over by.
+            return;
+        }
         if (last == 0L || now - last > STEADY_GAP_NANOS) {
             this.drawStreakSinceNanos = now;
         }
@@ -268,7 +288,7 @@ public final class VideoFrameSink {
      *
      * @return {@code true} when a new frame reached the texture
      */
-    public boolean uploadIfDirty(DynamicTexture texture, int maxFps) {
+    public boolean uploadIfDirty(VideoTexture texture, int maxFps) {
         ByteBuffer frame;
         NativeImage image;
         int width;
@@ -314,7 +334,7 @@ public final class VideoFrameSink {
      *
      * @return {@code true} when the texture now holds the frame
      */
-    public boolean uploadLatest(DynamicTexture texture) {
+    public boolean uploadLatest(VideoTexture texture) {
         ByteBuffer frame;
         NativeImage image;
         int width;
@@ -342,7 +362,7 @@ public final class VideoFrameSink {
      * Uploads a buffer claimed by {@link #claimLatest} - outside the lock - and releases the claim.
      * The direct GPU path is tried first; the copy through the texture's own image is the fallback.
      */
-    private void uploadClaimed(DynamicTexture texture, NativeImage image, ByteBuffer frame,
+    private void uploadClaimed(VideoTexture texture, NativeImage image, ByteBuffer frame,
                                int width, int height) {
         try {
             frame.clear();

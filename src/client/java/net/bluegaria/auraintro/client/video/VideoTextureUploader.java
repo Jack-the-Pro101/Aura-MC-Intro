@@ -8,8 +8,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.system.MemoryUtil;
 *///?}
-import net.minecraft.client.renderer.texture.DynamicTexture;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,7 +16,8 @@ import java.nio.ByteBuffer;
 /**
  * The render thread's direct path from a decoded frame buffer into the texture's GPU storage.
  *
- * <p>Minecraft's own {@code DynamicTexture.upload()} always routes through the texture's
+ * <p>{@link VideoTexture#upload()} (Minecraft's own {@code DynamicTexture.upload()} up to 26.3)
+ * always routes through the texture's
  * {@code NativeImage}: the frame would first be copied there, only for the upload to read it
  * right after. Instead, the decoded buffer is handed to the device's command encoder - one
  * transfer to the GPU, no intermediate copy. From 26.2 on the encoder derives the pixel format
@@ -41,7 +40,7 @@ final class VideoTextureUploader {
      * @return {@code true} when the frame reached the GPU; the caller's copy-and-upload path is
      * only a safety net, in case a future Minecraft version breaks this one again
      */
-    static boolean uploadRgba(DynamicTexture texture, ByteBuffer frame, int width, int height) {
+    static boolean uploadRgba(VideoTexture texture, ByteBuffer frame, int width, int height) {
         if (directUploadBroken) {
             return false;
         }

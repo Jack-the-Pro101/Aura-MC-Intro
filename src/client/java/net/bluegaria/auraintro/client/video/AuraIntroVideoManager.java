@@ -14,7 +14,6 @@ import net.minecraft.client.gui.screens.Overlay;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.server.packs.resources.ReloadInstance;
-import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -100,17 +99,17 @@ public final class AuraIntroVideoManager {
     private boolean anchorSet;
     private LoadingOverlay anchoredOverlay;
     private long t0Ms;
-    private boolean startRequested;
-    private boolean sessionActive;
+    private volatile boolean startRequested;
+    private volatile boolean sessionActive;
     private long introFramesUploaded;
-    private long introStartMs;
+    private volatile long introStartMs;
     private boolean backgroundPreloadTriggered;
     /** Set once when the loading background turned out to produce no frames at all. */
     private boolean backgroundStallReported;
     /** Set once the intro timeline has a fixed start (the video's first displayed frame). */
     private boolean timelineLocked;
     /** False while a single baked video still shows its loading part - the intro is prepared but hidden. */
-    private boolean introVisible;
+    private volatile boolean introVisible;
     /**
      * One-way latch: once the video has been handed over to the title screen, the loading scene must never
      * draw again. Its sink keeps reporting a frame size for a moment after teardown, and its texture still
@@ -168,13 +167,13 @@ public final class AuraIntroVideoManager {
     private long lastIntroProgressMs;
     private boolean introEndedEarly;
     /** How often starting the intro video failed - see {@code onClientTick}. */
-    private int sessionStartFailures;
-    private long lastSessionFailureMs;
+    private volatile int sessionStartFailures;
+    private volatile long lastSessionFailureMs;
     private long backgroundFramesUploaded;
     /** One-shot: when the first video pixels reached the screen, measured from the loading screen. */
     private boolean firstFrameOnScreenLogged;
     private long loadingOverlayFirstSeenMs;
-    private boolean failed;
+    private volatile boolean failed;
     private boolean ended;
     private boolean frozen;
     private long endFadeStartMs = -1L;
@@ -188,15 +187,18 @@ public final class AuraIntroVideoManager {
     private boolean layerSkipReported;
 
     // Loading screen background video (drawn behind the loading bar, frozen on its last frame).
-    private boolean backgroundPreloadRequested;
-    private boolean backgroundStartRequested;
-    private boolean backgroundActive;
-    private boolean backgroundFailed;
+    private volatile boolean backgroundPreloadRequested;
+    private volatile boolean backgroundStartRequested;
+    private volatile boolean backgroundActive;
+    private volatile boolean backgroundFailed;
     private boolean backgroundFrozen;
     private boolean backgroundPlayedOnce;
     private boolean waitingForBackground;
     private long waitingSinceMs;
     private long backgroundStartMs;
+
+    // The volatile fields above are also written by the background threads that open the player
+    // (inside synchronized blocks) and read by the render thread without a lock.
 
     private AuraIntroVideoManager() {
     }
@@ -694,16 +696,23 @@ public final class AuraIntroVideoManager {
         if (!cfg.general.enabled || !cfg.loadingBackground.enabled || this.backgroundPlayedOnce) {
             return;
         }
-        Path path = VideoAssets.resolveVideo(cfg);
-        if (path == null) {
-            return;
-        }
         replaceClosedPlayers();
         // The loading scene is a background: dropping its alpha happens on the decode thread, which
         // is far cheaper than masking every 4K frame on the render thread.
         this.player.sink().setForceOpaque(true);
         this.backgroundPreloadRequested = true;
         Thread thread = new Thread(() -> {
+            // Resolved here rather than on the caller's thread (the client initialiser): on a first
+            // launch, or after an update, this unpacks the bundled clip from the jar.
+            Path path = VideoAssets.resolveVideo(cfg);
+            if (path == null) {
+                // Nothing to preload. The loading scene's regular start finds the same and keeps the
+                // vanilla loading screen (see maybeStartLoadingBackground).
+                synchronized (this) {
+                    this.backgroundPreloadRequested = false;
+                }
+                return;
+            }
             this.player.setDebugLogging(cfg.general.debugLogging);
             this.player.setHardwareDecoding(cfg.video.hardwareDecoding);
             this.player.setAudioLatencyMs(cfg.video.audioLatencyMs);
@@ -1603,7 +1612,7 @@ public final class AuraIntroVideoManager {
         if (duration <= 0) {
             return 0.0F;
         }
-        return Mth.clamp(1.0F - (time - start) / (float) duration, 0.0F, 1.0F);
+        return Math.clamp(1.0F - (time - start) / (float) duration, 0.0F, 1.0F);
     }
 
     /**
@@ -1635,7 +1644,7 @@ public final class AuraIntroVideoManager {
         if (durationMs <= 0) {
             return 1.0F;
         }
-        return Mth.clamp((time - startMs) / (float) durationMs, 0.0F, 1.0F);
+        return Math.clamp((time - startMs) / (float) durationMs, 0.0F, 1.0F);
     }
 
     /**
@@ -1646,7 +1655,7 @@ public final class AuraIntroVideoManager {
         if (durationMs <= 0 || startMs == 0L) {
             return 1.0F;
         }
-        return Mth.clamp((Util.getMillis() - startMs) / (float) durationMs, 0.0F, 1.0F);
+        return Math.clamp((Util.getMillis() - startMs) / (float) durationMs, 0.0F, 1.0F);
     }
 
     /**
@@ -1769,7 +1778,7 @@ public final class AuraIntroVideoManager {
             alpha = Math.min(alpha, fadeOut);
         }
         alpha *= cfg.video.videoOpacity / 100.0F;
-        return Mth.clamp(alpha, 0.0F, 1.0F);
+        return Math.clamp(alpha, 0.0F, 1.0F);
     }
 
     /**
@@ -1894,6 +1903,17 @@ public final class AuraIntroVideoManager {
     /** {@code GuiGraphicsExtractor.guiHeight()}, adjusted while a scaled title screen is being drawn. */
     public int scaledGuiHeight(int guiHeight) {
         return this.titlePassFactor > 0.0F ? this.titlePassHeight : guiHeight;
+    }
+
+    /**
+     * {@code GuiGraphicsExtractor.mouseX()} / {@code mouseY()} (26.4 on), adjusted while a scaled title screen
+     * is being drawn: the same transform {@link #drawScaledTitleScreen} applies to the position it hands on.
+     * The {@code -1} the graphics report while the mouse is suppressed stays {@code -1}.
+     */
+    public int scaledMouseCoordinate(int coordinate) {
+        return this.titlePassFactor > 0.0F && coordinate != -1
+                ? (int) Math.floor(coordinate / this.titlePassFactor)
+                : coordinate;
     }
 
     /** The configured button offset, in the title screen's GUI pixels ({@code 0} when the mod is off). */
